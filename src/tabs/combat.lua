@@ -40,6 +40,7 @@ return function(ctx)
 		Aim.RageRedirect = v
 		if v and Aim.Rage then Silent.EnsureHook() end
 	end })
+	mRage:Toggle({ Name = "Shoot through walls (redirect claims the hit)", Default = Aim.RageWalls, Callback = function(v) Aim.RageWalls = v end })
 	mRage:Toggle({ Name = "Also snap the camera", Default = Aim.RageCamera, Callback = function(v) Aim.RageCamera = v end })
 	mRage:Slider({ Name = "Range", Min = 50, Max = 1500, Step = 25, Default = Aim.RageRange, Suffix = " st", Callback = function(v) Aim.RageRange = v end })
 	mRage:Toggle({ Name = "Turn the body to the target for the shot", Default = Aim.FaceOnShot, Callback = function(v) Aim.FaceOnShot = v end })

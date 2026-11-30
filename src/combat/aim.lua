@@ -21,7 +21,7 @@ local Aim = {
 	Enabled = false, Key = "Right mouse", Part = "Head", FOV = 160, Speed = 18, Method = mousemoverel and "Mouse" or "Camera", WallCheck = true, Sticky = true, MaxDist = 1200,
 	ShowFOV = true, FovColor = Color3.fromRGB(122, 162, 255),
 	Spin = false, SpinSpeed = 1440,
-	Rage = false, RageRange = 400, FaceOnShot = false, RageRedirect = true, RageCamera = false,
+	Rage = false, RageRange = 400, FaceOnShot = false, RageRedirect = true, RageCamera = false, RageWalls = false,
 	Trigger = false, TriggerDelay = 0.03,
 	AutoFire = true, FireRate = 12, ClickMethod = "Roblox only", -- clicks per second while shooting
 	Target = nil, Info = "off",
@@ -145,11 +145,14 @@ local function seeFrom(cam)
 	return h and h.Position or cam.CFrame.Position
 end
 
-local function usable(u, cam, origin)
+-- rage + "through walls" skips the wall check (the redirect claims the hit, the bullet never has to travel)
+local function wallCheckOn(rage) return Aim.WallCheck and not (rage and Aim.RageWalls and Aim.RageRedirect) end
+
+local function usable(u, cam, origin, rage)
 	if not u or not u.model.Parent or not Targets.Valid(u) then return nil end
 	local part = aimPart(u.model, cam.CFrame.Position)
 	if not part or (part.Position - origin).Magnitude > Aim.MaxDist then return nil end
-	if Aim.WallCheck and not ESP.CanSee(part, u.model, seeFrom(cam)) then return nil end
+	if wallCheckOn(rage) and not ESP.CanSee(part, u.model, seeFrom(cam)) then return nil end
 	return part
 end
 
@@ -172,7 +175,7 @@ local function pick(cam, origin, center, rage)
 							if px <= Aim.FOV then score = px end
 						end
 					end
-					if score and (not bestScore or score < bestScore) and (not Aim.WallCheck or ESP.CanSee(part, u.model, seeFrom(cam))) then
+					if score and (not bestScore or score < bestScore) and (not wallCheckOn(rage) or ESP.CanSee(part, u.model, seeFrom(cam))) then
 						best, bestPart, bestScore = u, part, score
 					end
 				end
@@ -224,7 +227,7 @@ local function renderStep(dt)
 	if Aim.Rage then
 		-- spin aimbot: anyone visible in range, snap, shoot
 		local tp
-		if Aim.Sticky and Aim.Target then tp = usable(Aim.Target, cam, origin); if not tp then Aim.Target = nil end end
+		if Aim.Sticky and Aim.Target then tp = usable(Aim.Target, cam, origin, true); if not tp then Aim.Target = nil end end
 		if not tp then Aim.Target, tp = pick(cam, origin, center, true) end
 		if tp then
 			-- Respect's own camera controller overwrites camera writes and the game builds each shot from that camera, so
