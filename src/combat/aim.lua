@@ -16,6 +16,24 @@ local ESP = __import("visuals/esp")
 local Targets = __import("combat/targets")
 local Units = __import("combat/units")
 local Silent = __import("combat/silent")
+local Match = __import("game/match")
+
+-- shotlog 2026-11-30 (1v1, 135 shots, 65 server hits, 7 kills, all headshots): the misses were (a) a full mag at round start at
+-- someone ~95 studs away behind the spawn screens (no damage before the round is Live) and (b) 1-3 shots right after each kill
+-- (the body still has health for a moment). So: rage only fires while the match is Live, and a killed target is skipped briefly.
+local deadUntil = setmetatable({}, { __mode = "k" })
+Match.On("hit", function(t)
+	if t.Killed and type(t.Name) == "string" then
+		for _, u in ipairs(Units.List()) do
+			if u.name == t.Name or u.model.Name == t.Name then deadUntil[u.model] = os.clock() + 2 end
+		end
+	end
+end)
+local function liveOk()
+	local st = Match.State
+	return not st or st.Phase == nil or st.Phase == "Live"
+end
+local function recentlyKilled(u) local d = deadUntil[u.model]; return d ~= nil and os.clock() < d end
 
 local Aim = {
 	Enabled = false, Key = "Right mouse", Part = "Head", FOV = 160, Speed = 18, Method = mousemoverel and "Mouse" or "Camera", WallCheck = true, Sticky = true, MaxDist = 1200,
@@ -158,7 +176,7 @@ end
 local function wallCheckOn(rage) return Aim.WallCheck and not (rage and Aim.RageWalls and Aim.RageRedirect) end
 
 local function usable(u, cam, origin, rage)
-	if not u or not u.model.Parent or not Targets.Valid(u) then return nil end
+	if not u or not u.model.Parent or not Targets.Valid(u) or recentlyKilled(u) then return nil end
 	local part = aimPart(u.model, cam.CFrame.Position)
 	if not part or (part.Position - origin).Magnitude > Aim.MaxDist then return nil end
 	if wallCheckOn(rage) and not ESP.CanSee(part, u.model, seeFrom(cam)) then return nil end
@@ -169,7 +187,7 @@ end
 local function pick(cam, origin, center, rage)
 	local best, bestPart, bestScore
 	for _, u in ipairs(Units.List()) do
-		if Targets.Valid(u) then
+		if Targets.Valid(u) and not recentlyKilled(u) then
 			local part = aimPart(u.model, cam.CFrame.Position)
 			if part then
 				local dist = (part.Position - origin).Magnitude
@@ -242,14 +260,15 @@ local function renderStep(dt)
 			-- Respect's own camera controller overwrites camera writes and the game builds each shot from that camera, so
 			-- snapping the camera alone missed most shots. The redirect rewrites each WeaponFire to hit the target instead.
 			if Aim.RageRedirect then
-				if not Silent.Force or Silent.Force.model ~= Aim.Target.model then Silent.Log("rage target -> " .. Aim.Target.name) end
+				if Aim.LoggedTarget ~= Aim.Target.model then Aim.LoggedTarget = Aim.Target.model; Silent.Log("rage target -> " .. Aim.Target.name) end
 				Silent.Force = { model = Aim.Target.model, name = Aim.Target.name, part = Aim.Part }
 			else
 				Silent.Force = nil
 			end
 			if Aim.RageCamera or not Aim.RageRedirect then aimAt(cam, tp.Position, dt, true) end
 			if Aim.FaceOnShot then faceTarget = tp.Position end
-			shooting = true
+			shooting = liveOk()
+			if not shooting and Aim.LoggedHold ~= Match.State then Aim.LoggedHold = Match.State; Silent.Log("holding fire: match phase is " .. tostring(Match.State and Match.State.Phase)) end
 		else
 			Silent.Force = nil
 		end
