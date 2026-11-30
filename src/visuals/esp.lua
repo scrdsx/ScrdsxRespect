@@ -178,11 +178,25 @@ local function refs(e, now)
 	return e.hrp, e.hum
 end
 
--- line of sight from the camera to a part (ignores you and the target's own body)
-function ESP.CanSee(part, ch, camPos)
+-- line of sight from a point (camera by default) to a part. Ignores you, the target's own body, and anything a bullet would not
+-- stop on: see-through parts (Transparency >= 0.5: glass, invisible arena barriers / spawn screens) and parts with CanCollide off.
+-- v0.1.0 counted those as walls, so targets behind glass or near invisible barriers randomly failed the wall check.
+local seeFilter = {}
+function ESP.CanSee(part, ch, from)
 	local myCh = lp.Character
-	rayParams.FilterDescendantsInstances = myCh and { myCh, ch } or { ch }
-	return workspace:Raycast(camPos, part.Position - camPos, rayParams) == nil
+	table.clear(seeFilter)
+	seeFilter[1] = ch
+	if myCh then seeFilter[2] = myCh end
+	local goal = part.Position
+	for _ = 1, 6 do
+		rayParams.FilterDescendantsInstances = seeFilter
+		local hit = workspace:Raycast(from, goal - from, rayParams)
+		if not hit then return true end
+		local p = hit.Instance
+		if p.Transparency < 0.5 and p.CanCollide then return false end
+		seeFilter[#seeFilter + 1] = p
+	end
+	return false
 end
 
 -- the slow per-fighter reads (4x a second)

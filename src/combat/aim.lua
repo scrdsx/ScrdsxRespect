@@ -17,7 +17,7 @@ local Targets = __import("combat/targets")
 local Units = __import("combat/units")
 
 local Aim = {
-	Enabled = false, Key = "Right mouse", Part = "Head", FOV = 160, Speed = 18, Method = "Camera", WallCheck = true, Sticky = true, MaxDist = 1200,
+	Enabled = false, Key = "Right mouse", Part = "Head", FOV = 160, Speed = 18, Method = mousemoverel and "Mouse" or "Camera", WallCheck = true, Sticky = true, MaxDist = 1200,
 	ShowFOV = true, FovColor = Color3.fromRGB(122, 162, 255),
 	Spin = false, SpinSpeed = 1440,
 	Rage = false, RageRange = 400, FaceOnShot = false,
@@ -177,10 +177,10 @@ Aim.Pick = pick
 Aim.AimPart = aimPart
 
 local function aimAt(cam, pos, dt, snap)
-	if Aim.Method == "Mouse" and mousemoverel and not snap then
+	if Aim.Method == "Mouse" and mousemoverel then
 		local sp = cam:WorldToViewportPoint(pos)
 		local m = UIS:GetMouseLocation()
-		local k = math.clamp(Aim.Speed / 30, 0.05, 1)
+		local k = snap and 0.85 or math.clamp(Aim.Speed / 30, 0.05, 1)
 		pcall(mousemoverel, (sp.X - m.X) * k, (sp.Y - m.Y) * k)
 		return
 	end

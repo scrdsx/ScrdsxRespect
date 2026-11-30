@@ -16,7 +16,7 @@ local Match = __import("game/match")
 
 local Silent = {
 	Enabled = false, FOV = 140, Part = "Head", HitChance = 100, HeadChance = 100, WallCheck = true, ShowFOV = true,
-	FovColor = Color3.fromRGB(255, 120, 140), Info = "off", Shots = 0, Redirected = 0,
+	FovColor = Color3.fromRGB(255, 120, 140), Info = "off", Shots = 0, Redirected = 0, Hits = 0,
 }
 Silent.Parts = { "Head", "Torso", "Random" }
 
@@ -47,7 +47,9 @@ local function choose()
 	local cam = workspace.CurrentCamera
 	if not cam then return nil end
 	local c = center()
-	local camPos = cam.CFrame.Position
+	-- the bullet starts at your character (WeaponFire arg 1), not at the camera, so the wall check looks from your head
+	local myHead = lp.Character and lp.Character:FindFirstChild("Head")
+	local from = myHead and myHead.Position or cam.CFrame.Position
 	local best, bestD
 	for _, u in ipairs(Units.List()) do
 		if Targets.Valid(u) then
@@ -56,7 +58,7 @@ local function choose()
 				local sp, on = cam:WorldToViewportPoint(head.Position)
 				if on and sp.Z > 0 then
 					local d = (Vector2.new(sp.X, sp.Y) - c).Magnitude
-					if d <= Silent.FOV and (not bestD or d < bestD) and (not Silent.WallCheck or ESP.CanSee(head, u.model, camPos)) then
+					if d <= Silent.FOV and (not bestD or d < bestD) and (not Silent.WallCheck or ESP.CanSee(head, u.model, from)) then
 						best, bestD = u, d
 					end
 				end
@@ -79,7 +81,7 @@ local function frame()
 		circleStroke.Color = current and Color3.fromRGB(120, 230, 160) or Silent.FovColor
 	end
 	Silent.Info = not hooked and "hook failed (executor has no hookmetamethod)" or
-		(Silent.Enabled and (("on%s · %d/%d shots redirected"):format(current and (" -> " .. current.name) or "", Silent.Redirected, Silent.Shots)) or "off")
+		(Silent.Enabled and (("on%s · shots %d · redirected %d · server hits %d"):format(current and (" -> " .. current.name) or "", Silent.Shots, Silent.Redirected, Silent.Hits)) or "off")
 end
 
 -- runs inside the namecall hook: must never yield and never error
@@ -127,6 +129,7 @@ end
 function Silent.SetEnabled(v)
 	Silent.Enabled = v
 	if v then
+		Silent.Shots, Silent.Redirected, Silent.Hits = 0, 0, 0
 		Silent._remote = Match.Remote("WeaponFire", false)
 		if not Silent._remote then Silent.Info = "WeaponFire remote not found"; Silent.Enabled = false; return false end
 		installHook()
@@ -136,6 +139,8 @@ end
 
 function Silent.Start()
 	if gui then return end
+	-- count the server's WeaponHit answers, so the status line shows whether redirected shots are accepted
+	Match.On("hit", function() if Silent.Enabled then Silent.Hits = Silent.Hits + 1 end end)
 	gui = Instance.new("ScreenGui")
 	gui.Name = tostring(math.random(1e6, 9e6)); gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true; gui.DisplayOrder = 5
 	gui.Parent = guiParent()

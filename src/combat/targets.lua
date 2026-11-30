@@ -57,9 +57,14 @@ function Targets.IsTeammate(model, plr)
 end
 
 -- in the same match as you (true when no match info is known yet)
+-- MatchUpdate can lag behind a new round / new opponent, so anyone within 400 studs counts as in your match too (other arenas
+-- are far away on the map: the report's arena sat ~4000 studs from the lobby).
 function Targets.InMyMatch(model, plr)
 	if not Match.State then return true end
-	return Match.Entry(plr, model.Name) ~= nil
+	if Match.Entry(plr, model.Name) ~= nil then return true end
+	local me = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+	local them = model:FindFirstChild("HumanoidRootPart")
+	return me ~= nil and them ~= nil and (me.Position - them.Position).Magnitude < 400
 end
 
 function Targets.IsShielded(ch)
@@ -87,8 +92,8 @@ function Targets.Valid(u)
 	if Targets.IsTeammate(ch, u.plr) then return false end
 	if Targets.SkipBots and u.bot then return false end
 	if Targets.OnlyMatch and Match.InMatch() and not Targets.InMyMatch(ch, u.plr) then return false end
-	local e = Match.Entry(u.plr, ch.Name)
-	if e and e.Alive == false then return false end
+	-- (v0.1.0 also skipped anyone the last MatchUpdate listed as Alive = false. MatchUpdate is not resent on every respawn, so
+	-- players who died once stayed "dead" and were never targeted again until the next update. Health > 0 above is the real check.)
 	if Targets.SkipFriends and Targets.IsFriend(u.plr) then return false end
 	if Targets.SkipShielded and Targets.IsShielded(ch) then return false end
 	if Targets.SkipDowned and Targets.IsDowned(ch) then return false end
