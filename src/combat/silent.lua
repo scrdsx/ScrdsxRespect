@@ -182,8 +182,10 @@ function Silent.Start()
 	end)
 	Match.On("hurt", function(t) Silent.Log(("HURT by %s  dmg %s"):format(tostring(t.By), tostring(t.Damage))) end)
 	Silent.Log(("script start · WeaponFire remote %s"):format(Match.Remote("WeaponFire", false) and "found" or "MISSING"))
-	task.spawn(function()
-		while gui do task.wait(1); flushLog() end
+	-- deferred: gui is created further down in this function, and the loop runs as long as it exists
+	task.defer(function()
+		while gui do flushLog(); task.wait(1) end
+		flushLog()
 	end)
 	gui = Instance.new("ScreenGui")
 	gui.Name = tostring(math.random(1e6, 9e6)); gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true; gui.DisplayOrder = 5
