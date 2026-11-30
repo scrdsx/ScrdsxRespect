@@ -31,10 +31,16 @@ return function(ctx)
 	mSilent:Toggle({ Name = "Show FOV circle", Default = Silent.ShowFOV, Callback = function(v) Silent.ShowFOV = v end })
 	local lSilent = mSilent:Label({ Name = "Status", Value = Silent.Info })
 
-	local mRage = t:Module({ Name = "Spin aimbot", Desc = "Rage: spin, snap, shoot", Default = false, Callback = function(on)
-		Aim.SetRage(on)
-		if on then win:Notify("Spin aimbot on: spinning, snapping and shooting anyone visible in range", 3, "success") end
+	local mRage = t:Module({ Name = "Spin aimbot", Desc = "Rage: spin, find, shoot", Default = false, Callback = function(on)
+		local ok, why = Aim.SetRage(on)
+		if on and not ok then win:Notify("Shot redirect unavailable (" .. tostring(why) .. "), falling back to camera snap", 5, "warn")
+		elseif on then win:Notify("Spin aimbot on: spinning and shooting anyone visible in range", 3, "success") end
 	end })
+	mRage:Toggle({ Name = "Redirect shots to the target (needed in this game)", Default = Aim.RageRedirect, Callback = function(v)
+		Aim.RageRedirect = v
+		if v and Aim.Rage then Silent.EnsureHook() end
+	end })
+	mRage:Toggle({ Name = "Also snap the camera", Default = Aim.RageCamera, Callback = function(v) Aim.RageCamera = v end })
 	mRage:Slider({ Name = "Range", Min = 50, Max = 1500, Step = 25, Default = Aim.RageRange, Suffix = " st", Callback = function(v) Aim.RageRange = v end })
 	mRage:Toggle({ Name = "Turn the body to the target for the shot", Default = Aim.FaceOnShot, Callback = function(v) Aim.FaceOnShot = v end })
 

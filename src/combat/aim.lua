@@ -15,12 +15,13 @@ local lp = Players.LocalPlayer
 local ESP = __import("visuals/esp")
 local Targets = __import("combat/targets")
 local Units = __import("combat/units")
+local Silent = __import("combat/silent")
 
 local Aim = {
 	Enabled = false, Key = "Right mouse", Part = "Head", FOV = 160, Speed = 18, Method = mousemoverel and "Mouse" or "Camera", WallCheck = true, Sticky = true, MaxDist = 1200,
 	ShowFOV = true, FovColor = Color3.fromRGB(122, 162, 255),
 	Spin = false, SpinSpeed = 1440,
-	Rage = false, RageRange = 400, FaceOnShot = false,
+	Rage = false, RageRange = 400, FaceOnShot = false, RageRedirect = true, RageCamera = false,
 	Trigger = false, TriggerDelay = 0.03,
 	AutoFire = true, FireRate = 12, ClickMethod = "Roblox only", -- clicks per second while shooting
 	Target = nil, Info = "off",
@@ -137,11 +138,18 @@ local function aimPart(ch, camPos)
 end
 
 -- the target's part if it is still usable
+-- wall checks look from your head: the game's bullets start at your character (WeaponFire arg 1), and while spinning the
+-- third-person camera swings around, so a camera-based check flickered
+local function seeFrom(cam)
+	local h = lp.Character and lp.Character:FindFirstChild("Head")
+	return h and h.Position or cam.CFrame.Position
+end
+
 local function usable(u, cam, origin)
 	if not u or not u.model.Parent or not Targets.Valid(u) then return nil end
 	local part = aimPart(u.model, cam.CFrame.Position)
 	if not part or (part.Position - origin).Magnitude > Aim.MaxDist then return nil end
-	if Aim.WallCheck and not ESP.CanSee(part, u.model, cam.CFrame.Position) then return nil end
+	if Aim.WallCheck and not ESP.CanSee(part, u.model, seeFrom(cam)) then return nil end
 	return part
 end
 
@@ -164,7 +172,7 @@ local function pick(cam, origin, center, rage)
 							if px <= Aim.FOV then score = px end
 						end
 					end
-					if score and (not bestScore or score < bestScore) and (not Aim.WallCheck or ESP.CanSee(part, u.model, cam.CFrame.Position)) then
+					if score and (not bestScore or score < bestScore) and (not Aim.WallCheck or ESP.CanSee(part, u.model, seeFrom(cam))) then
 						best, bestPart, bestScore = u, part, score
 					end
 				end
@@ -219,9 +227,18 @@ local function renderStep(dt)
 		if Aim.Sticky and Aim.Target then tp = usable(Aim.Target, cam, origin); if not tp then Aim.Target = nil end end
 		if not tp then Aim.Target, tp = pick(cam, origin, center, true) end
 		if tp then
-			aimAt(cam, tp.Position, dt, true)
+			-- Respect's own camera controller overwrites camera writes and the game builds each shot from that camera, so
+			-- snapping the camera alone missed most shots. The redirect rewrites each WeaponFire to hit the target instead.
+			if Aim.RageRedirect then
+				Silent.Force = { model = Aim.Target.model, name = Aim.Target.name, part = Aim.Part }
+			else
+				Silent.Force = nil
+			end
+			if Aim.RageCamera or not Aim.RageRedirect then aimAt(cam, tp.Position, dt, true) end
 			if Aim.FaceOnShot then faceTarget = tp.Position end
 			shooting = true
+		else
+			Silent.Force = nil
 		end
 	elseif Aim.Enabled and keyDown() then
 		local tp
@@ -232,6 +249,7 @@ local function renderStep(dt)
 	else
 		Aim.Target = nil
 	end
+	if not Aim.Rage then Silent.Force = nil end
 
 	-- triggerbot: crosshair on an enemy
 	if not shooting and Aim.Trigger then
@@ -246,6 +264,9 @@ local function renderStep(dt)
 	fire(shooting)
 
 	Aim.Info = (Aim.Rage and "rage" or (Aim.Enabled and "aimbot" or "idle")) .. (Aim.Target and (" -> " .. Aim.Target.name) or "")
+	if Aim.Rage and Aim.RageRedirect then
+		Aim.Info = Aim.Info .. ("  ·  shots %d · redirected %d · hits %d"):format(Silent.Shots, Silent.Redirected, Silent.Hits)
+	end
 end
 
 -- PER PHYSICS STEP (body) ----------------------------------------------------------------------------------------------------------
@@ -276,7 +297,9 @@ function Aim.SetSpin(v)
 end
 function Aim.SetRage(v)
 	Aim.Rage = v
-	if not v then Aim.Target = nil; press(false) end
+	if not v then Aim.Target = nil; Silent.Force = nil; press(false); return true end
+	if Aim.RageRedirect then return Silent.EnsureHook() end
+	return true
 end
 
 function Aim.Start()

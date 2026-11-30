@@ -87,10 +87,12 @@ end
 -- runs inside the namecall hook: must never yield and never error
 local function rewrite(args)
 	Silent.Shots = Silent.Shots + 1
-	local t = current
+	-- Silent.Force is set by the spin aimbot (rage): its target wins, no FOV / hit chance
+	local forced = Silent.Force
+	local t = forced or current
 	if not t or not t.model.Parent then return false end
-	if math.random(1, 100) > Silent.HitChance then return false end
-	local which = Silent.Part
+	if not forced and math.random(1, 100) > Silent.HitChance then return false end
+	local which = forced and (forced.part == "Torso" and "Torso" or "Head") or Silent.Part
 	if which == "Random" then which = (math.random(1, 100) <= Silent.HeadChance) and "Head" or "Torso" end
 	local part = partOf(t.model, which)
 	if not part then return false end
@@ -114,7 +116,7 @@ local function installHook()
 	if hooked or not (hookmetamethod and getnamecallmethod and newcclosure) then return hooked end
 	local ok = pcall(function()
 		oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-			if Silent.Enabled and not checkcaller() and getnamecallmethod() == "FireServer" and self == Silent._remote then
+			if (Silent.Enabled or Silent.Force) and not checkcaller() and getnamecallmethod() == "FireServer" and self == Silent._remote then
 				local args = table.pack(...)
 				local okR, changed = pcall(rewrite, args)
 				if okR and changed then return oldNamecall(self, table.unpack(args, 1, args.n)) end
@@ -124,6 +126,14 @@ local function installHook()
 	end)
 	hooked = ok and oldNamecall ~= nil
 	return hooked
+end
+
+-- installs the WeaponFire hook without turning silent aim on (used by the spin aimbot's shot redirect)
+function Silent.EnsureHook()
+	Silent._remote = Silent._remote or Match.Remote("WeaponFire", false)
+	if not Silent._remote then return false, "WeaponFire remote not found" end
+	if not installHook() then return false, "executor has no hookmetamethod" end
+	return true
 end
 
 function Silent.SetEnabled(v)
@@ -140,7 +150,7 @@ end
 function Silent.Start()
 	if gui then return end
 	-- count the server's WeaponHit answers, so the status line shows whether redirected shots are accepted
-	Match.On("hit", function() if Silent.Enabled then Silent.Hits = Silent.Hits + 1 end end)
+	Match.On("hit", function() Silent.Hits = Silent.Hits + 1 end)
 	gui = Instance.new("ScreenGui")
 	gui.Name = tostring(math.random(1e6, 9e6)); gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true; gui.DisplayOrder = 5
 	gui.Parent = guiParent()
@@ -153,6 +163,7 @@ end
 
 function Silent.Destroy()
 	Silent.Enabled = false
+	Silent.Force = nil
 	current = nil
 	if renderConn then renderConn:Disconnect(); renderConn = nil end
 	if gui then pcall(function() gui:Destroy() end); gui = nil end
