@@ -112,7 +112,16 @@ local function press(down)
 	end
 end
 -- shoot while `want` is true: taps at FireRate (semi-auto guns need taps; full-auto ones keep firing between taps)
+local lastBlock = ""
 local function fire(want)
+	if want and not canShoot() then
+		-- say once (per reason) why a wanted shot was not clicked
+		local why = not focused and "Roblox not focused" or (UIS:GetFocusedTextBox() and "typing in a text box")
+			or (GuiService.MenuIsOpen and "Roblox menu open") or ((Aim.MenuOpen and Aim.MenuOpen()) and "Scrdsx menu open (RightShift to close)") or "blocked"
+		if why ~= lastBlock then lastBlock = why; Silent.Log("not clicking: " .. why); Aim.Blocked = why end
+	elseif want then
+		lastBlock = ""; Aim.Blocked = nil
+	end
 	if not (want and canShoot()) then press(false); return end
 	local now = os.clock()
 	if not held and now - lastClick >= 1 / math.max(Aim.FireRate, 1) then
@@ -233,6 +242,7 @@ local function renderStep(dt)
 			-- Respect's own camera controller overwrites camera writes and the game builds each shot from that camera, so
 			-- snapping the camera alone missed most shots. The redirect rewrites each WeaponFire to hit the target instead.
 			if Aim.RageRedirect then
+				if not Silent.Force or Silent.Force.model ~= Aim.Target.model then Silent.Log("rage target -> " .. Aim.Target.name) end
 				Silent.Force = { model = Aim.Target.model, name = Aim.Target.name, part = Aim.Part }
 			else
 				Silent.Force = nil
@@ -269,6 +279,7 @@ local function renderStep(dt)
 	Aim.Info = (Aim.Rage and "rage" or (Aim.Enabled and "aimbot" or "idle")) .. (Aim.Target and (" -> " .. Aim.Target.name) or "")
 	if Aim.Rage and Aim.RageRedirect then
 		Aim.Info = Aim.Info .. ("  ·  shots %d · redirected %d · hits %d"):format(Silent.Shots, Silent.Redirected, Silent.Hits)
+		if Aim.Blocked then Aim.Info = Aim.Info .. "  ·  NOT CLICKING: " .. Aim.Blocked end
 	end
 end
 

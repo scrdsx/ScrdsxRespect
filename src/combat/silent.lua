@@ -84,20 +84,43 @@ local function frame()
 		(Silent.Enabled and (("on%s · shots %d · redirected %d · server hits %d"):format(current and (" -> " .. current.name) or "", Silent.Shots, Silent.Redirected, Silent.Hits)) or "off")
 end
 
+-- SHOT LOG: every shot, what it was rewritten to, and the server's answers, written to the executor workspace as
+-- ScrdsxRespect/shotlog.txt (about once a second while something new happened). Lets a fight be read back afterwards.
+local LOG_FILE = "ScrdsxRespect/shotlog.txt"
+local logLines, logDirty, T0 = {}, false, os.clock()
+local function v3s(v) return typeof(v) == "Vector3" and ("(%.1f,%.1f,%.1f)"):format(v.X, v.Y, v.Z) or tostring(v) end
+function Silent.Log(str)
+	logLines[#logLines + 1] = ("[%7.2f] %s"):format(os.clock() - T0, str)
+	if #logLines > 600 then table.remove(logLines, 1) end
+	logDirty = true
+end
+local function flushLog()
+	if not logDirty or not writefile then return end
+	logDirty = false
+	pcall(function()
+		if makefolder and isfolder and not isfolder("ScrdsxRespect") then makefolder("ScrdsxRespect") end
+		writefile(LOG_FILE, table.concat(logLines, string.char(10)))
+	end)
+end
+
 -- runs inside the namecall hook: must never yield and never error
 local function rewrite(args)
 	Silent.Shots = Silent.Shots + 1
+	local orig = args[3]
+	local origName = typeof(orig) == "Instance" and orig:GetFullName() or tostring(orig)
+	local function skip(why) Silent.Log(("SHOT #%d not redirected (%s)  game hit: %s"):format(Silent.Shots, why, origName)); return false end
 	-- Silent.Force is set by the spin aimbot (rage): its target wins, no FOV / hit chance
 	local forced = Silent.Force
 	local t = forced or current
-	if not t or not t.model.Parent then return false end
-	if not forced and math.random(1, 100) > Silent.HitChance then return false end
+	if not t then return skip("no target") end
+	if not t.model.Parent then return skip("target gone") end
+	if not forced and math.random(1, 100) > Silent.HitChance then return skip("hit chance") end
 	local which = forced and (forced.part == "Torso" and "Torso" or "Head") or Silent.Part
 	if which == "Random" then which = (math.random(1, 100) <= Silent.HeadChance) and "Head" or "Torso" end
 	local part = partOf(t.model, which)
-	if not part then return false end
+	if not part then return skip("no " .. which .. " part") end
 	local origin = args[1]
-	if typeof(origin) ~= "Vector3" then return false end
+	if typeof(origin) ~= "Vector3" then return skip("arg1 is " .. typeof(origin) .. ", not Vector3 (shot format changed?)") end
 	local pos = part.Position
 	local dir = pos - origin
 	if dir.Magnitude < 0.01 then return false end
@@ -109,6 +132,8 @@ local function rewrite(args)
 	local camPos = args[6]
 	if typeof(camPos) == "Vector3" and (pos - camPos).Magnitude > 0.01 then args[7] = (pos - camPos).Unit end
 	Silent.Redirected = Silent.Redirected + 1
+	Silent.Log(("SHOT #%d -> %s %s  dist %.0f  origin %s  target %s  (game hit: %s)  args %d"):format(Silent.Shots, t.name, which,
+		(pos - origin).Magnitude, v3s(origin), v3s(pos), origName, args.n))
 	return true
 end
 
@@ -125,6 +150,7 @@ local function installHook()
 		end))
 	end)
 	hooked = ok and oldNamecall ~= nil
+	Silent.Log("namecall hook " .. (hooked and "installed" or "FAILED"))
 	return hooked
 end
 
@@ -150,7 +176,15 @@ end
 function Silent.Start()
 	if gui then return end
 	-- count the server's WeaponHit answers, so the status line shows whether redirected shots are accepted
-	Match.On("hit", function() Silent.Hits = Silent.Hits + 1 end)
+	Match.On("hit", function(t)
+		Silent.Hits = Silent.Hits + 1
+		Silent.Log(("SERVER HIT %s  dmg %s  head %s  killed %s"):format(tostring(t.Name), tostring(t.Damage), tostring(t.Headshot), tostring(t.Killed)))
+	end)
+	Match.On("hurt", function(t) Silent.Log(("HURT by %s  dmg %s"):format(tostring(t.By), tostring(t.Damage))) end)
+	Silent.Log(("script start · WeaponFire remote %s"):format(Match.Remote("WeaponFire", false) and "found" or "MISSING"))
+	task.spawn(function()
+		while gui do task.wait(1); flushLog() end
+	end)
 	gui = Instance.new("ScreenGui")
 	gui.Name = tostring(math.random(1e6, 9e6)); gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true; gui.DisplayOrder = 5
 	gui.Parent = guiParent()
