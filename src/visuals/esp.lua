@@ -181,6 +181,13 @@ end
 -- line of sight from a point (camera by default) to a part. Ignores you, the target's own body, and anything a bullet would not
 -- stop on: see-through parts (Transparency >= 0.5: glass, invisible arena barriers / spawn screens) and parts with CanCollide off.
 -- v0.1.0 counted those as walls, so targets behind glass or near invisible barriers randomly failed the wall check.
+-- EXCEPT invisible collision boxes: shotlog 2026-11-30 (v0.1.6, wall check on) had ~150 rage shots in a row with no server hit,
+-- all fired through Freight_NN.ContainerCollision. The container mesh has no collision; an invisible box named *Collision does
+-- the blocking, and the server's hit check stops on it. So a collidable part with "Collision" in its name is always a wall.
+local function blocksShot(p)
+	if not p.CanCollide then return false end
+	return p.Transparency < 0.5 or p.Name:find("Collision", 1, true) ~= nil
+end
 local seeFilter = {}
 function ESP.CanSee(part, ch, from)
 	local myCh = lp.Character
@@ -193,7 +200,7 @@ function ESP.CanSee(part, ch, from)
 		local hit = workspace:Raycast(from, goal - from, rayParams)
 		if not hit then return true end
 		local p = hit.Instance
-		if p.Transparency < 0.5 and p.CanCollide then return false end
+		if blocksShot(p) then return false end
 		seeFilter[#seeFilter + 1] = p
 	end
 	return false
